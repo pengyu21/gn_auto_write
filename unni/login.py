@@ -34,6 +34,7 @@ from .popups import close_popups
 
 NO_NET = "fail: 인터넷 연결 없음 (기기 네트워크 확인)"
 WRONG_PW = "fail: 이메일/비밀번호 불일치 (시트 계정 확인)"
+RESTRICTED = "fail: 계정 이용 제한 (강남언니가 막은 계정)"   # 비번 문제가 아니라 다시 해도 소용없음
 NO_SCREEN = "fail: 화면 구조를 못 읽음"
 
 
@@ -316,7 +317,9 @@ def step_verify(board, devs, status):
     stuck = [d for d in devs if "signin/email" in screen.url_of(screens.get(d.no))]
     for d in stuck:
         # '일치하지 않아요' 면 시트 계정 문제 — 재시도하면 잠금 위험만 커집니다.
-        status[d.no] = (WRONG_PW if site.WRONG_PASSWORD_TEXT in (screens.get(d.no) or "")
+        xml = screens.get(d.no) or ""
+        status[d.no] = (RESTRICTED if site.RESTRICTED_TEXT in xml
+                        else WRONG_PW if site.WRONG_PASSWORD_TEXT in xml
                         else "fail: 로그인 화면에 머묾 (아이디/비번 확인 필요)")
     if stuck:
         print(f"  !! 로그인 후에도 로그인 화면: {sorted(d.no for d in stuck)}")
@@ -469,6 +472,7 @@ def blocked_reason(account: dict) -> str:
         if b.get("pw") != _pw_hash(account.get("pw", "")):     # 시트 비밀번호를 고쳤음 → 다시 시도
             data.pop(account["id"], None)
             BLOCKED.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            sheet_mark(b.get("phone", ""), account["id"], "비밀번호 바뀜 — 다시 시도", "해제")
             return ""
         return f"{b.get('at', '')}부터 {b.get('why', '로그인 안 됨')}"
 
@@ -483,6 +487,47 @@ def mark_blocked(no: int, account: dict, why: str):
             BLOCKED.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         except OSError:
             pass
+    sheet_mark(no, account["id"], why, "막힘")
+
+
+# -- 강언아이디 시트에 막힌 계정 표시 (2026-12-01 요청) ------------------------------------------------
+# 막히면 그 아이디·비번 칸을 빨간 배경 + 메모(사유), 풀리면 원래대로. 칸 서식은 Code.gs 로 못 바꿔서(건드리지 않음)
+# '계정막힘표시' 탭에 한 줄 적어 두면 Watch.gs 가 5분마다 처리함. 시트에 못 적으면 파일에 남겼다가 다음에 다시 보냄.
+MARK_TAB = "계정막힘표시"                    # appsscript/Watch.gs WATCH_MARK_TAB 과 같은 이름
+MARK_PENDING = ROOT / "sheet_marks_pending.json"   # 공개 저장소 제외
+_MARK_LOCK = threading.Lock()
+
+
+def sheet_mark(no, account_id: str, why: str, action: str):
+    """action: '막힘' | '해제'. 작업을 붙잡지 않게 따로 보냄."""
+    from datetime import datetime
+    row = [datetime.now().strftime("%Y-%m-%d %H:%M"), str(no), account_id, why, action, ""]
+    with _MARK_LOCK:
+        try:
+            pending = json.loads(MARK_PENDING.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pending = []
+        pending.append(row)
+        MARK_PENDING.write_text(json.dumps(pending, ensure_ascii=False, indent=1), encoding="utf-8")
+    threading.Thread(target=flush_sheet_marks, daemon=True).start()
+
+
+def flush_sheet_marks() -> int:
+    """남아 있는 표시 요청을 시트에 보냄. 보낸 줄 수 (못 보내면 0, 파일에 그대로)."""
+    with _MARK_LOCK:
+        try:
+            pending = json.loads(MARK_PENDING.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 0
+        if not pending:
+            return 0
+        try:
+            from core.sheet import Sheet
+            Sheet().append(MARK_TAB, pending, text=True)
+        except Exception:                       # noqa: BLE001 — 탭이 아직 없거나 시트 오류: 다음에 다시
+            return 0
+        MARK_PENDING.write_text("[]", encoding="utf-8")
+        return len(pending)
 
 
 def switch(board, dev, account: dict, log=print) -> str:
@@ -502,11 +547,15 @@ def switch(board, dev, account: dict, log=print) -> str:
         except Exception:                       # noqa: BLE001 — 탭 정리 실패로 로그인을 막지 않음
             pass
         result = _switch(board, dev, account, log)
-        if not result.startswith("fail") or n == LOGIN_TRIES:
-            break
+        if not result.startswith("fail") or n == LOGIN_TRIES or result.startswith(RESTRICTED):
+            break                               # 이용 제한은 다시 해도 같음 — 바로 멈춤
         log(f"  {dev.no}: 로그인 실패 ({result[5:].strip()}) — {LOGIN_RETRY_WAIT}초 뒤 {n + 1}/{LOGIN_TRIES}번째 다시 시도")
         time.sleep(LOGIN_RETRY_WAIT)
-    if result.startswith(WRONG_PW) or result.startswith("fail: 로그인 화면에 머묾"):
+    if result.startswith(RESTRICTED):           # 강남언니가 막은 계정 — 시트에서 다른 계정으로 바꿔야 함
+        mark_blocked(dev.no, account, "이용 제한")
+        log(f"  {dev.no}: {mask(account['id'])} '이용이 제한된 계정' — 계정 막힘으로 기록, 시트에서 계정을 바꾸기 전까지 시도 안 함")
+        result = f"{BLOCKED_MSG} (이용 제한 — 강남언니가 막은 계정) — 강언아이디 시트에서 다른 계정으로 바꿔야 함"
+    elif result.startswith(WRONG_PW) or result.startswith("fail: 로그인 화면에 머묾"):
         why = "비번 불일치" if result.startswith(WRONG_PW) else "로그인 막힘"
         mark_blocked(dev.no, account, why)
         log(f"  {dev.no}: {mask(account['id'])} {why} {LOGIN_TRIES}번 — 계정 막힘으로 기록, 시트 비밀번호가 바뀌기 전까지 시도 안 함")
@@ -603,6 +652,8 @@ def _switch(board, dev, account: dict, log=print) -> str:
         return status.get(dev.no, "fail: 입력 실패")
     time.sleep(5.0)
     xml = close_popups(board, devs).get(dev.no) or ""     # '비밀번호 저장' 말풍선도 '안함'
+    if site.RESTRICTED_TEXT in xml:                       # '이용이 제한된 계정' — 어느 화면이든
+        return RESTRICTED
     if "signin/email" in screen.url_of(xml):
         return WRONG_PW if site.WRONG_PASSWORD_TEXT in xml else "fail: 로그인 화면에 머묾"
     # 로그인 뒤 화면 머리의 닉네임을 기억해 두면, 다음엔 같은 계정인지 보고 전환을

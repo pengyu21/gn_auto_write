@@ -24,6 +24,7 @@ EMAIL = "login-page-input-textInput-email"      # text = 입력된 값
 PASSWORD = "login-page-input-textInput-password"
 SUBMIT = "login-page-btn-login"                 # 빈 칸이면 enabled=false
 WRONG_PASSWORD_TEXT = "일치하지 않"              # '이메일 또는 비밀번호가 일치하지 않아요'
+RESTRICTED_TEXT = "이용이 제한"                # '이용이 제한된 계정' — 강남언니가 막은 계정 (2026-12-01 79번)
 
 # -- 로그아웃 (content-desc, 정확히 일치로만) -----------------------------------------
 ACCOUNT_MENU = "account management"             # 마이페이지 '계정 관리'

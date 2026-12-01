@@ -28,6 +28,7 @@ const WATCH_TAG = '[폰보드2]';   // 텔레그램 메시지 머리 — 단톡�
 /** 트리거가 부릅니다: 보낼 메일 처리 + 멈춤 확인. */
 function watchHeartbeat() {
   try { watchMailQueue_(); } catch (e) { console.error('알림 메일 처리 실패: ' + e); }
+  try { watchMarkQueue_(); } catch (e) { console.error('막힌 계정 표시 실패: ' + e); }
   const props = PropertiesService.getScriptProperties();
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(WATCH_SHEET);
   const raw = sh ? String(sh.getRange(WATCH_CELL).getDisplayValue()).trim() : '';
@@ -181,3 +182,113 @@ function watchNotify_(title, body) {
     } catch (e) { console.error('텔레그램 실패: ' + e); }
   }
 }
+
+
+/* ---- 강언아이디 시트에 막힌 계정 표시 (2026-12-01 요청) --------------------------------------------
+ * 프로그램(unni/login.py sheet_mark)이 '계정막힘표시' 탭에 [시각, 폰보드, 아이디, 사유, 동작, 처리, 칸] 을 적어 두면
+ *   막힘 → 강언아이디의 그 아이디·비번 두 칸을 빨간 배경 + 메모(사유)
+ *   해제 → (시트 비밀번호를 고쳐 프로그램이 풀었을 때) 원래 색으로 되돌리고 메모 지움
+ * 또 표시해 둔 칸의 아이디가 다른 계정으로 바뀌면(이용 제한 계정을 교체) 저절로 원래대로 되돌림.
+ * 칸 서식은 Code.gs 로 못 바꿔서(건드리지 않음) 여기서 함.
+ */
+const WATCH_MARK_TAB = '계정막힘표시';        // unni/login.py MARK_TAB 과 같은 이름
+const WATCH_MARK_HEAD = ['시각', '폰보드', '아이디', '사유', '동작', '처리', '칸'];
+const WATCH_ACCOUNT_TAB = '강언아이디';
+const WATCH_MARK_RED = '#ff0000';
+const WATCH_MARK_KEEP = 300;
+
+function watchMarkTab_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(WATCH_MARK_TAB);
+  if (!sh) {
+    sh = ss.insertSheet(WATCH_MARK_TAB);
+    sh.getRange(1, 1, 1, WATCH_MARK_HEAD.length).setValues([WATCH_MARK_HEAD]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** 그 폰 줄에서 아이디가 정확히 같은 칸 (없으면 시트 전체에서). [행, 열] (1부터) 또는 null */
+function watchFindAccount_(data, phone, id) {
+  const want = String(id).trim();
+  const rows = [];
+  for (let r = 0; r < data.length; r++) {
+    if (phone && String(data[r][0]).trim() === String(phone).trim()) rows.unshift(r); else rows.push(r);
+  }
+  for (let k = 0; k < rows.length; k++) {
+    const r = rows[k];
+    for (let c = 2; c < data[r].length - 1; c++) {
+      if (String(data[r][c]).trim() === want) return [r + 1, c + 1];
+    }
+  }
+  return null;
+}
+
+/** 빨갛게 칠하기 전 색 — 같은 열에서 가장 가까운 빨갛지 않은 칸의 색 */
+function watchRestoreColor_(acc, row, col) {
+  const last = acc.getLastRow();
+  for (let d = 1; d < last; d++) {
+    for (const r of [row - d, row + d]) {
+      if (r < 2 || r > last) continue;
+      const bg = acc.getRange(r, col, 1, 2).getBackgrounds()[0];
+      if (bg[0].toLowerCase() !== WATCH_MARK_RED && bg[1].toLowerCase() !== WATCH_MARK_RED) return bg;
+    }
+  }
+  return ['#ffffff', '#ffffff'];
+}
+
+function watchUnmark_(acc, row, col) {
+  const range = acc.getRange(row, col, 1, 2);
+  range.setBackgrounds([watchRestoreColor_(acc, row, col)]);
+  range.clearNote();
+}
+
+function watchMarkQueue_() {
+  const sh = watchMarkTab_();
+  const acc = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(WATCH_ACCOUNT_TAB);
+  if (!acc) return;
+  const last = sh.getLastRow();
+  if (last < 2) return;
+  const rows = sh.getRange(2, 1, last - 1, WATCH_MARK_HEAD.length).getDisplayValues();
+  const data = acc.getDataRange().getDisplayValues();
+  const now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'MM/dd HH:mm');
+
+  rows.forEach(function (r, i) {
+    const at = r[0], phone = r[1], id = r[2], why = r[3], action = r[4], done = r[5], cell = r[6];
+    const out = sh.getRange(i + 2, 6, 1, 2);
+    if (!done) {
+      const pos = watchFindAccount_(data, phone, id);
+      if (!pos) { out.setValues([['못 찾음 ' + now, '']]); return; }
+      const range = acc.getRange(pos[0], pos[1], 1, 2);
+      if (action === '해제') {
+        watchUnmark_(acc, pos[0], pos[1]);
+        out.setValues([['해제함 ' + now, range.getA1Notation()]]);
+        rows.forEach(function (p, j) {                 // 같은 계정의 앞선 '막힘' 표시는 끝난 것으로
+          if (j < i && p[2] === id && p[4] === '막힘' && p[5].indexOf('표시함') === 0) {
+            sh.getRange(j + 2, 6).setValue('해제됨 ' + now);
+            p[5] = '해제됨';
+          }
+        });
+      } else {
+        const fix = why.indexOf('이용 제한') >= 0
+          ? '강남언니가 막은 계정 — 다른 계정으로 바꿔 주세요 (바꾸면 색·메모 자동으로 원래대로)'
+          : '비밀번호를 확인·변경해 주세요 (바꾸면 다음 로그인 때 자동으로 풀림)';
+        range.setBackground(WATCH_MARK_RED);
+        range.setNote('계정 막힘: ' + why + '\n' + at + ' · 폰보드 ' + phone + '번\n' + fix);
+        out.setValues([['표시함 ' + now, range.getA1Notation()]]);
+      }
+      return;
+    }
+    // 표시해 둔 칸의 아이디가 다른 계정으로 바뀌었으면 원래대로
+    if (action === '막힘' && done.indexOf('표시함') === 0 && cell) {
+      const range = acc.getRange(cell);
+      if (String(range.getCell(1, 1).getDisplayValue()).trim() !== String(id).trim()) {
+        watchUnmark_(acc, range.getRow(), range.getColumn());
+        out.setValues([['계정 바뀜 → 원래대로 ' + now, cell]]);
+      }
+    }
+  });
+
+  if (last - 1 > WATCH_MARK_KEEP) sh.deleteRows(2, last - 1 - WATCH_MARK_KEEP);
+}
+
