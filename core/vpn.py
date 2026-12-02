@@ -52,6 +52,19 @@ def reconnect(board, dev, log=print, wait: float = 30.0) -> str:
     if PKG not in xml:
         return "fail: OpenVPN 앱이 안 뜸"
     rows = _rows(xml)
+    # 앱이 지난번 화면(로그 'OpenVPN Log' 등)에서 열리면 프로필 목록이 안 보임 — 뒤로 가서 다시 읽음
+    # (2026-12-02 84번: 로그 화면이라 '프로필 없음' 으로 새벽부터 30분마다 실패)
+    for _ in range(2):
+        if rows:
+            break
+        board.key(4, devs)
+        time.sleep(2.0)
+        xml = screen.dump(board, devs).get(dev.no) or ""
+        if PKG not in xml:                          # 뒤로 가다 앱이 닫혔으면 다시 염
+            board.shell(f"am start -n {MAIN}", devs)
+            time.sleep(3.5)
+            xml = screen.dump(board, devs).get(dev.no) or ""
+        rows = _rows(xml)
     target = next((n for _t, n in rows if n.get("text", "").startswith(CONNECTED)), None)
     how = "연결된 프로필 '다시 연결'"
     if target is None:                              # 연결된 게 없으면 이 폰 번호 프로필로 연결
