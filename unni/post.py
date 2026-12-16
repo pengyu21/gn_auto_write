@@ -185,7 +185,7 @@ def write(board, devs, text_for, category_for, log=print, expect_for=None) -> di
         time.sleep(2.5)
         screens = screen.dump(board, pending)
         for d in list(pending):
-            m = POST_URL.search(screen.url_of(screens.get(d.no)))
+            m = POST_URL.search(screen.page_url(board, d, screens.get(d.no)))
             if m:
                 res[d.no].update(ok=True, url=f"{site.COMMUNITY}/{m.group(1)}")
                 log(f"  {d.no}: 등록됨 {res[d.no]['url']}")
@@ -197,9 +197,10 @@ def write(board, devs, text_for, category_for, log=print, expect_for=None) -> di
 
 # -- 지우기 ------------------------------------------------------------------------
 
-def is_gone(xml) -> bool:
-    """지금 화면이 '없는 글' 인가: 글 주소가 아니거나 '페이지를 찾을 수 없어요'."""
-    return not POST_URL.search(screen.url_of(xml)) or site.NOT_FOUND_TEXT in (xml or "")
+def is_gone(xml, url: str = None) -> bool:
+    """지금 화면이 '없는 글' 인가: 글 주소가 아니거나 '페이지를 찾을 수 없어요'.
+    url: screen.page_url 로 읽은 주소 (없으면 주소창 글자)."""
+    return not POST_URL.search(screen.url_of(xml) if url is None else url) or site.NOT_FOUND_TEXT in (xml or "")
 
 
 def delete(board, devs, url_for, log=print) -> dict[int, str]:
@@ -218,13 +219,13 @@ def delete(board, devs, url_for, log=print) -> dict[int, str]:
     live = []
     for d in front:
         xml = screens.get(d.no)
-        u = screen.url_of(xml)
+        u = screen.page_url(board, d, xml)
         # 지운 글 주소는 2026-11-24 부터 unni.app/404 로 넘어감 — 이미 지워진 것 (85번: 첫 시도에 지우고 재시도에서 막힘)
         if re.search(r"unni\.app/404\b", u):
             res[d.no] = "이미 없음"
         elif "unni.app/community" not in u:
             res[d.no] = f"실패: 글 화면이 아님 ({u})"
-        elif is_gone(xml):
+        elif is_gone(xml, u):
             res[d.no] = "이미 없음"
         else:
             live.append(d)
@@ -264,7 +265,7 @@ def delete(board, devs, url_for, log=print) -> dict[int, str]:
         time.sleep(5.0)
         screens = close_popups(board, live, quiet=True)
         for d in live:
-            res[d.no] = "삭제됨" if is_gone(screens.get(d.no)) else "실패: 지운 뒤에도 글이 열림"
+            res[d.no] = "삭제됨" if is_gone(screens.get(d.no), screen.page_url(board, d, screens.get(d.no))) else "실패: 지운 뒤에도 글이 열림"
     for d in devs:
         log(f"  {d.no}: {res.get(d.no)}")
     return res

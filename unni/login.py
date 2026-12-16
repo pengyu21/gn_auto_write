@@ -182,7 +182,7 @@ def step_mail_icon(board, devs) -> list:
         taps, still = [], []
         for d in pending:
             xml = screens.get(d.no)
-            if "signin/email" in screen.url_of(xml):
+            if "signin/email" in screen.page_url(board, d, xml):
                 arrived.append(d)
                 continue
             pt = screen.point(xml, rid=site.MAIL_ICON)
@@ -202,7 +202,7 @@ def step_mail_icon(board, devs) -> list:
         chrome.open_url(board, pending, site.SIGNIN_EMAIL)
         time.sleep(5.0)
         screens = close_popups(board, pending, quiet=True)
-        arrived += [d for d in pending if "signin/email" in screen.url_of(screens.get(d.no))]
+        arrived += [d for d in pending if "signin/email" in screen.page_url(board, d, screens.get(d.no))]
     return arrived
 
 
@@ -314,7 +314,7 @@ def step_verify(board, devs, status):
     """로그인 탭 후: '비밀번호 저장?' 닫기 -> 홈에서 로그인 여부."""
     time.sleep(6.0)
     screens = close_popups(board, devs)          # '비밀번호 저장' 말풍선도 '안함'
-    stuck = [d for d in devs if "signin/email" in screen.url_of(screens.get(d.no))]
+    stuck = [d for d in devs if "signin/email" in screen.page_url(board, d, screens.get(d.no))]
     for d in stuck:
         # '일치하지 않아요' 면 시트 계정 문제 — 재시도하면 잠금 위험만 커집니다.
         xml = screens.get(d.no) or ""
@@ -367,7 +367,7 @@ def logout(board, devs, rounds: int = 5) -> dict[int, Optional[bool]]:
                 taps.append((d, *menu_pt))
                 opened.add(d.no)
                 still.append(d)
-            elif xml and "mypage" not in screen.url_of(xml):
+            elif xml and "mypage" not in screen.page_url(board, d, xml):
                 reopen.append(d)                       # 이미 로그아웃이면 홈으로 튕김
                 opened.discard(d.no)
                 still.append(d)
@@ -645,7 +645,7 @@ def _switch(board, dev, account: dict, log=print) -> str:
     chrome.open_url(board, devs, site.SIGNIN_EMAIL)
     time.sleep(4.0)
     xml = close_popups(board, devs, quiet=True).get(dev.no)
-    if "signin/email" not in screen.url_of(xml):
+    if "signin/email" not in screen.page_url(board, dev, xml):
         return "fail: 이메일 로그인 화면이 안 열림 (로그아웃이 안 됐을 수 있음)"
     status: dict[int, str] = {}
     if not step_form(board, devs, {dev.no: account}, status):
@@ -654,7 +654,7 @@ def _switch(board, dev, account: dict, log=print) -> str:
     xml = close_popups(board, devs).get(dev.no) or ""     # '비밀번호 저장' 말풍선도 '안함'
     if site.RESTRICTED_TEXT in xml:                       # '이용이 제한된 계정' — 어느 화면이든
         return RESTRICTED
-    if "signin/email" in screen.url_of(xml):
+    if "signin/email" in screen.page_url(board, dev, xml):
         return WRONG_PW if site.WRONG_PASSWORD_TEXT in xml else "fail: 로그인 화면에 머묾"
     # 로그인 뒤 화면 머리의 닉네임을 기억해 두면, 다음엔 같은 계정인지 보고 전환을
     # 건너뜁니다 (미리 로그인한 폰을 작업 때 또 로그아웃하던 문제, 2026-10-08 83번).

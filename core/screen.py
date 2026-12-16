@@ -111,6 +111,39 @@ def url_of(xml) -> str:
     return n.get("text", "") if n else ""
 
 
+# 크롬이 주소창에 도메인만 보여 주는 폰이 있음 (2026-12-11 97번: 'unni.app' 만, 같은 버전 99번은
+# 'unni.app/community…'). 설정으로는 못 바꿈 — 그럴 때만 크롬 디버깅 연결(/json)로 실제 주소를 읽습니다.
+# /json 은 마지막으로 연 탭이 맨 앞 (97번 실측).
+def page_url(board: Board, dev: Device, xml) -> str:
+    """지금 페이지 주소 ('unni.app/community/123' 꼴). 주소창에 경로가 보이면 그대로,
+    도메인만 보이면 크롬 디버깅 연결로 읽고, 그것도 안 되면 주소창 글자."""
+    shown = url_of(xml)
+    head = shown.split()[0].rstrip(".") if shown.strip() else ""
+    if not head or "/" in head or "." not in head:
+        return shown
+    real = _devtools_url(board, dev)
+    return real or shown
+
+
+def _devtools_url(board: Board, dev: Device) -> str:
+    import json
+    import urllib.request
+    out, _err, code, _to = board._exec(dev.port, ["-s", dev.serial, "forward", "tcp:0",
+                                                  "localabstract:chrome_devtools_remote"], timeout=15)
+    port = out.strip()
+    if code != 0 or not port.isdigit():
+        return ""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=5) as r:
+            tabs = json.loads(r.read().decode("utf-8", "replace"))
+        url = next((t.get("url", "") for t in tabs if t.get("type") == "page"), "")
+        return re.sub(r"^https?://", "", url)
+    except (OSError, ValueError):
+        return ""
+    finally:
+        board._exec(dev.port, ["-s", dev.serial, "forward", "--remove", f"tcp:{port}"], timeout=15)
+
+
 def tap_found(board: Board, devs, label: str = "", screens=None, **what):
     """기기마다 찾아서 그 자리를 누릅니다. (누른 기기, 못 찾은 기기)."""
     screens = screens if screens is not None else dump(board, devs)

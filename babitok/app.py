@@ -449,27 +449,58 @@ class App:
         return "ok"
 
     # -- 글쓰기 -----------------------------------------------------------------------
+    # 글쓰기 도중 팝업이 끼어들어 다음 칸을 못 찾는 일 (2026-12-16 78번 '제목 칸을 못 찾음' → 5분 뒤 재시도에서 성공).
+    # 못 찾으면 뒤로가기로 팝업을 닫고 그 단계를 한 번 더, 그래도 안 되면 바비톡을 껐다 켜서 처음부터 다시 작성.
+    # '작성 완료' 를 누른 뒤에는 다시 작성하지 않음 (글이 두 번 올라갈 수 있음).
+    WRITE_TRIES = 3
+
     def write(self, topic: str, title: str, body: str) -> str:
         if topic not in site.TOPICS:
             return f"fail: 주제 '{topic}' 가 앱 주제에 없음"
         if len(title) > 20:
             return f"fail: 제목 {len(title)}자 (20자 이내)"
+        r = ""
+        for attempt in range(self.WRITE_TRIES):
+            if attempt:
+                self.log(f"  {self.dev.no}: 글쓰기 중 막힘 ({r[6:]}) — 바비톡 껐다 켜서 다시 작성 ({attempt + 1}/{self.WRITE_TRIES})")
+                self.b.shell(f"am force-stop {site.PKG}", self.devs)
+                time.sleep(1.5)
+                self.launch()
+            r = self._write_once(topic, title, body)
+            if not r.startswith("retry:"):
+                return r
+        return "fail:" + r[6:]
+
+    def _step(self, text, wait) -> bool:
+        """글쓰기 단계의 칸·버튼을 누름. 못 찾으면 떠 있는 창을 기록하고 뒤로가기 → 한 번 더."""
+        if self.tap_text(text, wait):
+            return True
+        xml = self.dump()
+        shown = [t for t in (n.get("text", "") or n.get("content-desc", "") for n in _nodes(xml) if _visible(n)) if t][:8]
+        self.log(f"  {self.dev.no}: '{text}' 이 안 보임 — 뒤로가기로 팝업 닫고 다시 (화면: {' / '.join(shown)})")
+        self.b.key(4, self.devs)
+        time.sleep(2.0)
+        self.close_popups()
+        return self.tap_text(text, wait)
+
+    def _write_once(self, topic: str, title: str, body: str) -> str:
+        """'ok' / 'verify' / 'fail: …' / 'retry: …'(작성 완료 전에 막힘 — 처음부터 다시 써도 됨)."""
         r = self.open_write()
         if r != "ok":
             return r
-        if not self.tap_text(site.BOARD_SURGERY, 3.0):
-            return "fail: '성형' 게시판을 못 찾음"
-        if not self.tap_text(topic, 1.5):
-            return f"fail: 주제 칩 '{topic}' 을 못 찾음"
+        if not self._step(site.BOARD_SURGERY, 3.0):
+            return "retry: '성형' 게시판을 못 찾음"
+        if not self._step(topic, 1.5):
+            return f"retry: 주제 칩 '{topic}' 을 못 찾음"
         with keyboard.adb_ime(self.b, self.devs) as on:
-            if not self.tap_text(site.TITLE_HINT, 1.5):
-                return "fail: 제목 칸을 못 찾음"
+            if not self._step(site.TITLE_HINT, 1.5):
+                return "retry: 제목 칸을 못 찾음"
             keyboard.type_text(self.b, self.devs, lambda d: title, on)
             time.sleep(1.5)
             keyboard.hide(self.b, self.devs)
             time.sleep(1)
-            if not self.tap_text(site.BODY_HINT, 1.5):
-                return "fail: 내용 칸을 못 찾음"
+            if not self._step(site.BODY_HINT, 1.5):
+                return "retry: 내용 칸을 못 찾음"
             keyboard.type_text(self.b, self.devs, lambda d: body, on)
             time.sleep(2)
             keyboard.hide(self.b, self.devs)
@@ -479,11 +510,11 @@ class App:
         edits = [n for n in _nodes(xml) if n.get("class", "").endswith("EditText")]
         got = [n.get("text", "") for n in edits]
         if not got or got[0] != title:
-            return f"fail: 제목 입력 확인 실패 ({got[:1]})"
+            return f"retry: 제목 입력 확인 실패 ({got[:1]})"
         if len(got) < 2 or _norm(got[1])[:30] != _norm(body)[:30]:
-            return "fail: 내용 입력 확인 실패"
-        if not self.tap_text(site.SUBMIT, 5.0):
-            return "fail: 작성 완료 버튼을 못 찾음"
+            return "retry: 내용 입력 확인 실패"
+        if not self._step(site.SUBMIT, 5.0):
+            return "retry: 작성 완료 버튼을 못 찾음"
         xml = self.dump()
         if self.verify_screen(xml):                     # 작성 완료 때 뜨는 경우도 대비
             self.close_verify()
