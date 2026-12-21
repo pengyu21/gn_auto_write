@@ -25,9 +25,18 @@ from core import chrome, keyboard, screen
 from . import site
 from .popups import close_popups
 
-POST_URL = re.compile(r"unni\.app/community/(\d+)")
+LOCALE = r"(?:[a-z]{2}(?:-[a-z]{2})?/)?"          # 미국판 'unni.app/us/community/…' 도 같은 글 (외국 계정)
+POST_URL = re.compile(rf"unni\.app/{LOCALE}community/(\d+)")
+COMMUNITY_URL = re.compile(rf"unni\.app/{LOCALE}community")
+GONE_URL = re.compile(rf"unni\.app/{LOCALE}404\b")
 EDIT = "android.widget.EditText"
 CATEGORIES = {"자유수다", "시술/수술 질문", "발품후기", "병원질문", site.DEFAULT_CATEGORY, "시술/수술 후 고민"}
+CATEGORY_NAMES = CATEGORIES | set(site.CATEGORY_EN.values())
+
+
+def _names(category: str) -> set:
+    """게시판 이름 — 한국판 이름과 미국판(영어) 이름."""
+    return {category, site.CATEGORY_EN.get(category, category)}
 
 
 def _norm(s: str) -> str:
@@ -107,7 +116,7 @@ def write(board, devs, text_for, category_for, log=print, expect_for=None) -> di
     taps, ok = [], []
     for d in live:
         box = next((n for n in screen.nodes(screens.get(d.no))
-                    if n.get("text") in CATEGORIES and n.get("clickable") == "true"
+                    if n.get("text") in CATEGORY_NAMES and n.get("clickable") == "true"
                     and n.get("class", "").endswith("View") and screen.centre(n)), None)
         if box:
             taps.append((d, *screen.centre(box)))
@@ -119,7 +128,8 @@ def write(board, devs, text_for, category_for, log=print, expect_for=None) -> di
     screens = screen.dump(board, live)
     taps = []
     for d in live:
-        pt = screen.point(screens.get(d.no), rid=site.CATEGORY_ITEM, text=category_for(d))
+        pt = next((p for p in (screen.point(screens.get(d.no), rid=site.CATEGORY_ITEM, text=t)
+                               for t in _names(category_for(d))) if p), None)
         if pt:
             taps.append((d, *pt))
         else:
@@ -130,7 +140,7 @@ def write(board, devs, text_for, category_for, log=print, expect_for=None) -> di
     live = [d for d, _x, _y in taps]
     screens = screen.dump(board, live)
     for d in list(live):
-        if not any(n.get("text") == category_for(d) and n.get("clickable") == "true"
+        if not any(n.get("text") in _names(category_for(d)) and n.get("clickable") == "true"
                    for n in screen.nodes(screens.get(d.no))):
             fail(d, "게시판이 바뀌지 않음")
             live.remove(d)
@@ -171,7 +181,8 @@ def write(board, devs, text_for, category_for, log=print, expect_for=None) -> di
         screens = screen.dump(board, live)
     taps = []
     for d in live:
-        btn = screen.find(screens.get(d.no), text=site.SUBMIT_POST)
+        btn = (screen.find(screens.get(d.no), text=site.SUBMIT_POST)
+               or screen.find(screens.get(d.no), text=site.SUBMIT_POST_EN))
         if btn and btn.get("enabled") == "true":
             taps.append((d, *screen.centre(btn)))
         else:
@@ -221,9 +232,9 @@ def delete(board, devs, url_for, log=print) -> dict[int, str]:
         xml = screens.get(d.no)
         u = screen.page_url(board, d, xml)
         # 지운 글 주소는 2026-11-24 부터 unni.app/404 로 넘어감 — 이미 지워진 것 (85번: 첫 시도에 지우고 재시도에서 막힘)
-        if re.search(r"unni\.app/404\b", u):
+        if GONE_URL.search(u):
             res[d.no] = "이미 없음"
-        elif "unni.app/community" not in u:
+        elif not COMMUNITY_URL.search(u):
             res[d.no] = f"실패: 글 화면이 아님 ({u})"
         elif is_gone(xml, u):
             res[d.no] = "이미 없음"

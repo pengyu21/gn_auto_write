@@ -30,7 +30,7 @@ from core import chrome, keyboard, screen
 from core.board import ROOT, Board, parse_panels
 from core.sheet import Sheet, SheetError
 from . import site
-from .popups import close_popups
+from .popups import close_popups, dismiss_fill_sheet
 
 NO_NET = "fail: 인터넷 연결 없음 (기기 네트워크 확인)"
 WRONG_PW = "fail: 이메일/비밀번호 불일치 (시트 계정 확인)"
@@ -206,6 +206,14 @@ def step_mail_icon(board, devs) -> list:
     return arrived
 
 
+def _refocus(board, devs, taps):
+    """칸을 누른 뒤 크롬 '저장된 비밀번호' 시트가 칸을 가렸으면 닫고 그 칸을 다시 누름 (2026-12-21 79번)."""
+    closed = dismiss_fill_sheet(board, devs)
+    if closed:
+        board.tap([t for t in taps if t[0] in closed])
+        time.sleep(1.0)
+
+
 def step_form(board, devs, accounts, status) -> list:
     """이메일/비밀번호 입력 후 로그인 탭. 탭한 기기를 돌려줍니다.
 
@@ -230,6 +238,7 @@ def step_form(board, devs, accounts, status) -> list:
         ok = [d for d, _x, _y in taps]
         board.tap(taps)
         time.sleep(1.2)
+        _refocus(board, ok, taps)
         keyboard.clear(board, ok, on)
         keyboard.type_text(board, ok, uid, on)
         time.sleep(1.0)
@@ -246,6 +255,7 @@ def step_form(board, devs, accounts, status) -> list:
                      if screen.point(screens.get(d.no), rid=site.EMAIL)]
             board.tap(again)
             time.sleep(1.0)
+            _refocus(board, [d for d, _x, _y in again], again)
             keyboard.clear(board, [d for d, _x, _y in again], on)
             keyboard.type_text(board, [d for d, _x, _y in again], uid, on)
             time.sleep(1.0)
@@ -281,6 +291,7 @@ def step_form(board, devs, accounts, status) -> list:
         ok = [d for d, _x, _y in taps]
         board.tap(taps)
         time.sleep(1.0)
+        _refocus(board, ok, taps)
         keyboard.clear(board, ok, on)
         keyboard.type_text(board, ok, pw, on)
         time.sleep(1.2)

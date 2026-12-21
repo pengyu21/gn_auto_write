@@ -37,6 +37,12 @@ WRITE_BUTTON = "Write document"                  # 연필 버튼 (content-desc)
 DEFAULT_CATEGORY = "의사에게 물어보세요"            # 글쓰기 창 카테고리 기본값 (text)
 CATEGORY_ITEM = "android:id/text1"               # 카테고리 목록 항목 (크롬 기본 선택창)
 SUBMIT_POST = "등록하기"                          # text, 내용이 비면 enabled=false
+
+# 외국 계정 (2026-12-21 79·94번): 한국 주소(unni.app/…)로 열면 외국 계정도 화면이 한국어 — 자동 작업은 늘 이 주소로 엶.
+# 미국판(unni.app/us/…)으로 넘어간 경우에 대비해 영어 이름도 알아봄 (79번 실측). 주소 비교는 post.py 의 LOCALE.
+CATEGORY_EN = {"자유수다": "CHIT-CHAT", "시술/수술 질문": "PROCEDURE Q&A", "발품후기": "BROWSE",
+               "병원질문": "CLINIC Q&A", "의사에게 물어보세요": "Ask Dr.", "시술/수술 후 고민": "Aftercare Chat"}
+SUBMIT_POST_EN = "Post"
 POST_MORE = "more icon"                          # 글 작성자 오른쪽 점 3개 (content-desc)
 DELETE = "삭제하기"                               # 시트의 항목과 확인창 버튼이 같은 글자
 DELETE_CONFIRM_TEXT = "내가 쓴 글을 삭제할까요?"    # 이 창이 떴을 때만 확인 버튼을 누름
