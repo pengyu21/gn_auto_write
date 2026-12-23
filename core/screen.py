@@ -89,7 +89,9 @@ def find(xml: Optional[str], rid=None, text=None, desc=None, cls=None,
             continue
         if text is not None and n.get("text") != text:
             continue
-        if desc is not None and n.get("content-desc") != desc:
+        # 옛 크롬(155, 90번)은 웹 버튼의 aria-label 을 content-desc 가 아닌 text 로 내보냄
+        # (2026-12-23 90번 'more icon') — content-desc 가 비었으면 text 로 비교
+        if desc is not None and (n.get("content-desc") or n.get("text")) != desc:
             continue
         if cls is not None and n.get("class") != cls:
             continue

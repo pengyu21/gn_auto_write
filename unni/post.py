@@ -249,6 +249,9 @@ def delete(board, devs, url_for, log=print) -> dict[int, str]:
     time.sleep(1.8)
     # 시트의 '삭제하기'
     hit, miss = screen.tap_found(board, live, text=site.DELETE)
+    if miss:                                   # 옛 크롬(155, 90번): 아이콘 이름이 붙어 'delete 삭제하기'
+        more, miss = screen.tap_found(board, miss, text=site.DELETE_ICON)
+        hit += more
     for d in miss:
         res[d.no] = "실패: 삭제하기 항목 없음 (내 글이 아닐 수 있음)"
         board.key(4, [d])
@@ -259,7 +262,7 @@ def delete(board, devs, url_for, log=print) -> dict[int, str]:
     taps = []
     for d in live:
         xml = screens.get(d.no) or ""
-        btns = [n for n in screen.nodes(xml) if n.get("text") == site.DELETE
+        btns = [n for n in screen.nodes(xml) if n.get("text") in (site.DELETE, site.DELETE_ICON)
                 and n.get("clickable") == "true" and screen.centre(n)]
         if site.DELETE_CONFIRM_TEXT in xml and btns:
             taps.append((d, *screen.centre(btns[-1])))

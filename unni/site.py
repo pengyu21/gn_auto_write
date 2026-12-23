@@ -45,6 +45,7 @@ CATEGORY_EN = {"자유수다": "CHIT-CHAT", "시술/수술 질문": "PROCEDURE Q
 SUBMIT_POST_EN = "Post"
 POST_MORE = "more icon"                          # 글 작성자 오른쪽 점 3개 (content-desc)
 DELETE = "삭제하기"                               # 시트의 항목과 확인창 버튼이 같은 글자
+DELETE_ICON = "delete 삭제하기"                   # 옛 크롬(155)은 아이콘 이름을 글자에 붙여 보냄 (90번)
 DELETE_CONFIRM_TEXT = "내가 쓴 글을 삭제할까요?"    # 이 창이 떴을 때만 확인 버튼을 누름
 # 지운 글 주소를 열면: 2026-09-30 엔 /community 로 튕김, 10-07 엔 같은 주소에 이 문구.
 NOT_FOUND_TEXT = "페이지를 찾을 수 없어요"
