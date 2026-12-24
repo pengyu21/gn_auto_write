@@ -162,6 +162,12 @@ class App:
         time.sleep(8)
         return True
 
+    def ad_front(self) -> bool:
+        """바비톡 안의 광고·이벤트 화면(Braze 인앱 메시지)이 맨 앞인가."""
+        out = self.b.shell("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'",
+                           self.devs)[0].stdout
+        return site.PKG in out and any(w in out for w in site.AD_ACTIVITIES)
+
     def foreign_screen(self, xml) -> str:
         """바비톡이 아닌 앱·시스템 창(권한 창, 다른 앱 광고 등)이 맨 앞이면 그 패키지 이름."""
         pkgs = {n.get("package", "") for n in _nodes(xml)} - {"", *SYSTEM_PKGS}
@@ -203,6 +209,12 @@ class App:
             if hit:
                 self.log(f"  {self.dev.no}: 팝업 닫음 ({word})")
                 self.tap(hit, 2.0)                      # 닫히는 동안 잠깐 기다림 (바로 다음 버튼을 못 찾던 문제)
+                closed += 1
+                continue
+            if self.ad_front():                         # 닫기 글자 없는 앱 안 전체 화면 광고 (2026-12-24 62번 '중안부 분석기')
+                self.log(f"  {self.dev.no}: 앱 안 광고 화면 — 뒤로 가기로 닫음")
+                self.b.key(4, self.devs)
+                time.sleep(2.0)
                 closed += 1
                 continue
             other = self.foreign_screen(xml)

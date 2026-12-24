@@ -70,6 +70,9 @@ def reconnect(board, dev, log=print, wait: float = 30.0) -> str:
     if target is None:                              # 연결된 게 없으면 이 폰 번호 프로필로 연결
         target = next((n for t, n in rows if re.match(rf"{dev.no}(\D|$)", t or "")), None)
         how = "이 폰 프로필 연결"
+    if target is None and len(rows) == 1:          # 프로필이 하나뿐이면 이름이 달라도 그것 (62번엔 '93' 만 있음, 2026-12-20 실패)
+        target = rows[0][1]
+        how = f"하나뿐인 프로필 '{rows[0][0]}' 연결"
     if target is None:
         board.key(3, devs)
         return f"fail: OpenVPN 에 연결된 프로필도 {dev.no}번 프로필도 없음"

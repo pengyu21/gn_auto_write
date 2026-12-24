@@ -16,6 +16,7 @@ UPDATE_NEEDED = "업데이트가 필요합니다"
 STORE_PKG = "com.android.vending"
 STORE_URL = f"market://details?id={PKG}"
 STORE_UPDATE = "업데이트"                         # 플레이스토어 앱 화면의 버튼 글자
+AD_ACTIVITIES = ("com.braze.",)                   # 앱 안 광고 화면 (BrazeWebViewActivity 등) — 뒤로 가기로 닫음
 UPDATE_WAIT = 300                                  # 설치 끝날 때까지 최대 기다림(초)
 
 # 아래 탭: 글자 순서 = 칸 순서
