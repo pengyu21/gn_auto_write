@@ -11,6 +11,12 @@
 """
 PKG = "com.sleet.beautyplastic"
 MAIN = f"{PKG}/.activity.SplashActivity"
+# 강제 업데이트 창 (2026-12-23 81번: 7.0.41 에서 '업데이트가 필요합니다' + '확인' 만 있어 아무것도 못 함)
+UPDATE_NEEDED = "업데이트가 필요합니다"
+STORE_PKG = "com.android.vending"
+STORE_URL = f"market://details?id={PKG}"
+STORE_UPDATE = "업데이트"                         # 플레이스토어 앱 화면의 버튼 글자
+UPDATE_WAIT = 300                                  # 설치 끝날 때까지 최대 기다림(초)
 
 # 아래 탭: 글자 순서 = 칸 순서
 TABS = ["홈", "전체 서비스", "커뮤니티", "찜", "MY 바비톡"]

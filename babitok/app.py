@@ -120,6 +120,48 @@ class App:
         time.sleep(5)
         return True
 
+    def version(self) -> str:
+        out = self.b.shell(f"dumpsys package {site.PKG} | grep -m1 versionName", self.devs)[0].stdout
+        return out.split("=")[-1].strip()
+
+    def update_app(self) -> bool:
+        """'업데이트가 필요합니다' 창 → 플레이스토어에서 바비톡 업데이트 후 다시 띄움 (사용자 요청 2026-12-24).
+        버전이 바뀌면 True. 한 작업에서 한 번만 시도 (안 되면 계속 같은 창이라 되풀이하지 않음)."""
+        if getattr(self, "_update_tried", False):
+            return False
+        self._update_tried = True
+        old = self.version()
+        self.log(f"  {self.dev.no}: 바비톡 업데이트 필요 창 ({old}) — 플레이스토어에서 업데이트")
+        self.b.shell(f"am start -a android.intent.action.VIEW -p {site.STORE_PKG} -d {site.STORE_URL}", self.devs)
+        n = None
+        for _ in range(4):                              # 스토어 화면이 늦게 뜰 때
+            time.sleep(4)
+            xml = self.dump()
+            n = self.find(xml, text=site.STORE_UPDATE)
+            if n:
+                break
+        if not n:
+            self.log(f"  {self.dev.no}: 플레이스토어에 '업데이트' 버튼이 없음 — 직접 확인 필요")
+            self.b.key(3, self.devs)
+            return False
+        self.tap(n, 5.0)
+        end = time.time() + site.UPDATE_WAIT
+        new = old
+        while time.time() < end:
+            new = self.version()
+            if new and new != old:
+                break
+            time.sleep(10)
+        self.b.key(3, self.devs)
+        time.sleep(2)
+        if new == old:
+            self.log(f"  {self.dev.no}: {site.UPDATE_WAIT}초 기다려도 업데이트가 안 끝남 ({old})")
+            return False
+        self.log(f"  {self.dev.no}: 바비톡 업데이트됨 {old} → {new} — 다시 띄움")
+        self.b.shell(f"am start -n {site.MAIN}", self.devs)
+        time.sleep(8)
+        return True
+
     def foreign_screen(self, xml) -> str:
         """바비톡이 아닌 앱·시스템 창(권한 창, 다른 앱 광고 등)이 맨 앞이면 그 패키지 이름."""
         pkgs = {n.get("package", "") for n in _nodes(xml)} - {"", *SYSTEM_PKGS}
@@ -133,6 +175,11 @@ class App:
             if self.dismiss_google(xml):
                 closed += 1
                 continue
+            if site.UPDATE_NEEDED in xml and f'package="{site.PKG}"' in xml:
+                if self.update_app():
+                    closed += 1
+                    continue
+                break
             if self.verify_screen(xml):                 # 지난번 본인인증 창이 맨 앞에 남아 있으면 닫고 시작
                 self.log(f"  {self.dev.no}: 본인인증 창이 떠 있어 '다음에 하기' 로 닫음")
                 self.close_verify()
